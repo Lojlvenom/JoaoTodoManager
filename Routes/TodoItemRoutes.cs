@@ -1,8 +1,9 @@
-﻿using JoaoTodoManager.Data;
+﻿namespace JoaoTodoManager.Routes;
+
+using Microsoft.EntityFrameworkCore;
+using JoaoTodoManager.Data;
 using JoaoTodoManager.DTOs;
 using JoaoTodoManager.Models;
-
-namespace JoaoTodoManager.Routes;
 
 public static class TodoItemRoutes
 {
@@ -11,6 +12,7 @@ public static class TodoItemRoutes
         var todos = app.MapGroup("/api/todos").WithTags("Todos");
 
         todos.MapPost("/", CreateTodoItem);
+        todos.MapGet("/", ListTodoItems);
     }
 
     static async Task<IResult> CreateTodoItem(
@@ -31,5 +33,16 @@ public static class TodoItemRoutes
         await db.SaveChangesAsync(cancellationToken);
 
         return TypedResults.Created($"/api/todos/{todoItem.Id}", TodoItemDto.FromEntity(todoItem));
+    }
+    
+    static async Task<IResult> ListTodoItems(AppDbContext db, CancellationToken cancellationToken)
+    {
+        var todoItems = await db.TodoItems
+            .AsNoTracking()
+            .OrderByDescending(t => t.CreatedAt)
+            .Select(t => TodoItemDto.FromEntity(t))
+            .ToListAsync(cancellationToken);
+
+        return TypedResults.Ok(todoItems);
     }
 }
