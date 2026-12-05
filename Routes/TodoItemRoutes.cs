@@ -13,6 +13,7 @@ public static class TodoItemRoutes
 
         todos.MapPost("/", CreateTodoItem);
         todos.MapGet("/", ListTodoItems);
+        todos.MapGet("/{id:guid}", GetTodoItemById);
     }
 
     static async Task<IResult> CreateTodoItem(
@@ -44,5 +45,17 @@ public static class TodoItemRoutes
             .ToListAsync(cancellationToken);
 
         return TypedResults.Ok(todoItems);
+    }
+    
+    static async Task<IResult> GetTodoItemById(Guid id, AppDbContext db, CancellationToken cancellationToken)
+    {
+        var todoItem = await db.TodoItems
+            .AsNoTracking()
+            .FirstOrDefaultAsync(t => t.Id == id, cancellationToken);
+
+        if (todoItem is null)
+            return TypedResults.NotFound();
+
+        return TypedResults.Ok(TodoItemDto.FromEntity(todoItem));
     }
 }
