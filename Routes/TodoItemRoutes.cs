@@ -15,6 +15,7 @@ public static class TodoItemRoutes
         todos.MapGet("/", ListTodoItems);
         todos.MapGet("/{id:guid}", GetTodoItemById);
         todos.MapPut("/{id:guid}", UpdateTodoItem);
+        todos.MapPatch("/{id:guid}/status", UpdateTodoItemStatus);
     }
 
     static async Task<IResult> CreateTodoItem(
@@ -73,6 +74,24 @@ public static class TodoItemRoutes
 
         todoItem.Title = dto.Title.Trim();
         todoItem.Description = dto.Description?.Trim();
+
+        await db.SaveChangesAsync(cancellationToken);
+
+        return TypedResults.Ok(TodoItemDto.FromEntity(todoItem));
+    }
+    
+    static async Task<IResult> UpdateTodoItemStatus(
+        Guid id,
+        UpdateTodoItemStatusDto dto,
+        AppDbContext db,
+        CancellationToken cancellationToken)
+    {
+        var todoItem = await db.TodoItems.FirstOrDefaultAsync(t => t.Id == id, cancellationToken);
+
+        if (todoItem is null)
+            return TypedResults.NotFound();
+
+        todoItem.Status = dto.Status!.Value;
 
         await db.SaveChangesAsync(cancellationToken);
 
