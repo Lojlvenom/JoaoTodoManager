@@ -259,8 +259,6 @@ JoaoTodoManager/                              ← raiz do repositório
 │       │   └── TodoItemDtoTests.cs           ← testes da conversão entidade → DTO
 │       └── Routes/
 │           └── TodoItemRoutesTests.cs        ← testes dos handlers das rotas
-├── docs/
-│   └── GUIA-TESTES.md                        ← guia de estudo dos testes
 ├── global.json                               ← versão do SDK e runner de testes
 └── JoaoTodoManager.slnx                      ← solution com a API e os testes
 ```
