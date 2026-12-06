@@ -4,7 +4,7 @@ API REST para gerenciamento de tarefas, construída com **.NET 10**, **ASP.NET C
 
 ## Descrição da solução
 
-A API permite **criar, listar, consultar, editar, excluir e alterar o status** de tarefas. Cada tarefa possui:
+A API permite **criar, listar (com paginação), consultar, editar, excluir e alterar o status** de tarefas. Cada tarefa possui:
 
 | Campo | Tipo | Descrição |
 |---|---|---|
@@ -104,21 +104,21 @@ São **testes unitários**. Eles chamam os handlers de `TodoItemRoutes` diretame
 |---|---|
 | `FromEntity_MapsAllProperties` | A conversão da entidade para o `TodoItemDto` copia todos os campos |
 | `CreateTodoItem_PersistsItemAndReturnsCreated` | Uma tarefa nasce com título e descrição sem espaços nas pontas, status `Pending`, data de criação e `Location` corretos, e é gravada no banco |
-| `ListTodoItems_ReturnsItemsOrderedByCreatedAtDescending` | A listagem traz as tarefas mais recentes primeiro |
+| `ListTodoItems_WithoutPaginationParameters_ReturnsFirstPageWithTenItems` | Sem parâmetros, a listagem retorna a primeira página com 10 itens e os totais corretos |
+| `ListTodoItems_ReturnsRequestedPage` | A página pedida traz os itens certos, com as tarefas mais recentes primeiro, e os totais corretos |
+| `ListTodoItems_WhenPageIsBeyondLast_ReturnsEmptyItems` | Uma página além da última retorna a lista vazia |
+| `ListTodoItems_WithSameCreatedAt_OrdersByIdDescending` | Tarefas com a mesma data de criação são desempatadas pelo `Id`, mantendo a paginação estável |
 | `UpdateTodoItem_UpdatesTitleAndDescriptionOnly` | A edição altera título e descrição sem mexer no status e na data de criação |
 | `UpdateTodoItemStatus_UpdatesStatusOnly` | A mudança de status não altera título e descrição |
 | `DeleteTodoItem_RemovesOnlyThatItem` | A exclusão remove apenas a tarefa indicada |
 
-Por não passarem pelo pipeline HTTP, estes testes **não cobrem** a validação (`400`), as respostas `404`, o formato do JSON e o mapeamento das rotas. Esses pontos ficam para testes de integração (ver [Melhorias futuras](#melhorias-futuras)).
-
-O guia de como os testes foram configurados e escritos está em [`docs/GUIA-TESTES.md`](docs/GUIA-TESTES.md).
 
 ## Endpoints
 
 | Método | Rota | Descrição | Respostas |
 |---|---|---|---|
 | `POST` | `/api/todos` | Criar uma tarefa | `201`, `400` |
-| `GET` | `/api/todos` | Listar tarefas (mais recentes primeiro) | `200` |
+| `GET` | `/api/todos?page={page}&pageSize={pageSize}` | Listar tarefas paginadas (mais recentes primeiro) | `200`, `400` |
 | `GET` | `/api/todos/{id}` | Consultar uma tarefa | `200`, `404` |
 | `PUT` | `/api/todos/{id}` | Editar título e descrição | `200`, `400`, `404` |
 | `PATCH` | `/api/todos/{id}/status` | Alterar o status | `200`, `400`, `404` |
@@ -149,6 +149,41 @@ Content-Type: application/json
   "status": "Pending"
 }
 ```
+
+### Exemplo: listar tarefas com paginação
+
+| Parâmetro | Padrão | Regras |
+|---|---|---|
+| `page` | `1` | Número da página, a partir de 1 |
+| `pageSize` | `10` | Itens por página, de 1 a 50 |
+
+**Requisição**
+
+```http
+GET /api/todos?page=2&pageSize=2
+```
+
+**Resposta — `200 OK`**
+
+```json
+{
+  "items": [
+    {
+      "id": "01a24cc0-5455-7abc-8447-0bccca54c266",
+      "title": "Estudar EF Core",
+      "description": null,
+      "createdAt": "2026-12-06T19:06:42.645189",
+      "status": "Pending"
+    }
+  ],
+  "page": 2,
+  "pageSize": 2,
+  "totalItems": 3,
+  "totalPages": 2
+}
+```
+
+Sem parâmetros, a listagem retorna a primeira página com 10 itens. Uma página além da última retorna `200` com `items` vazio.
 
 ### Exemplo: editar uma tarefa
 
@@ -189,16 +224,6 @@ Content-Type: application/json
 }
 ```
 
-| Situação | Resposta |
-|---|---|
-| `title` ausente, vazio ou só com espaços | `400` — `Title is required.` |
-| `title` com mais de 100 caracteres | `400` — `Title must have at most 100 characters.` |
-| `description` com mais de 1000 caracteres | `400` — `Description must have at most 1000 characters.` |
-| `status` ausente no `PATCH` | `400` — `Status is required.` |
-| `status` numérico fora do enum (ex.: `5`) | `400` — `Status must be Pending, InProgress or Completed.` |
-| `status` com texto desconhecido (ex.: `"Done"`) | `400` — o JSON não pode ser convertido para o enum |
-| `id` inexistente | `404` |
-| `id` fora do formato Guid (ex.: `/api/todos/abc`) | `404` — a rota não corresponde |
 
 ## Estrutura do projeto
 
@@ -213,7 +238,8 @@ JoaoTodoManager/                              ← raiz do repositório
 │       │   ├── CreateTodoItemDto.cs          ← entrada do POST
 │       │   ├── UpdateTodoItemDto.cs          ← entrada do PUT
 │       │   ├── UpdateTodoItemStatusDto.cs    ← entrada do PATCH
-│       │   └── TodoItemDto.cs                ← saída de todos os endpoints
+│       │   ├── TodoItemDto.cs                ← tarefa retornada pelos endpoints
+│       │   └── PagedResponseDto.cs           ← resposta paginada da listagem
 │       ├── Models/
 │       │   ├── TodoItem.cs                   ← entidade (tabela TodoItems)
 │       │   └── TodoItemStatus.cs             ← enum de status
@@ -239,35 +265,25 @@ JoaoTodoManager/                              ← raiz do repositório
 └── JoaoTodoManager.slnx                      ← solution com a API e os testes
 ```
 
-| Pasta | Responsabilidade |
-|---|---|
-| `src/` | Código que vai para produção. Cada projeto da aplicação fica em uma subpasta própria |
-| `tests/` | Projetos de teste, separados do código de produção |
-| `Models` | Representa os dados do negócio. A entidade `TodoItem` é mapeada para a tabela `TodoItems` |
-| `Data` | Acesso ao banco: o `AppDbContext`, as regras da tabela e as migrations |
-| `DTOs` | Contratos da API: o que o cliente pode enviar (com validação) e o que recebe |
-| `Routes` | Camada HTTP: recebe as requisições, aplica as regras e devolve o status code adequado |
-| `Program.cs` | Registro de serviços (banco, JSON, validação, Problem Details, OpenAPI) e mapeamento das rotas |
-
 ## Decisões técnicas
 
 **Minimal APIs em vez de Controllers**
 Para uma API com um único recurso, Minimal APIs têm menos cerimônia. A separação que os controllers dariam foi mantida organizando as rotas em `Routes/`, com `MapGroup` e um método de extensão (`MapTodoItemRoutes`), deixando o `Program.cs` apenas com configuração.
 
 **DTOs separados por direção**
-A entidade do banco nunca é exposta diretamente. Cada operação de escrita tem seu DTO de entrada (`CreateTodoItemDto`, `UpdateTodoItemDto`, `UpdateTodoItemStatusDto`), e todas as respostas usam o `TodoItemDto`. Assim, o cliente não consegue enviar campos controlados pela API (`id`, `createdAt`, `status` na criação), e mudanças na tabela não vazam para a API sem decisão explícita.
+A entidade do banco nunca é exposta diretamente. Cada operação de escrita tem seu DTO de entrada (`CreateTodoItemDto`, `UpdateTodoItemDto`, `UpdateTodoItemStatusDto`), e as respostas usam o `TodoItemDto` (na listagem, dentro do `PagedResponseDto`). Assim, o cliente não consegue enviar campos controlados pela API (`id`, `createdAt`, `status` na criação), e mudanças na tabela não vazam para a API sem decisão explícita.
 
 **Records para DTOs, classes para entidades**
 Os DTOs são contratos de dados imutáveis, e o `record` garante imutabilidade e igualdade por valor com pouco código. A entidade `TodoItem` é uma `class` porque tem identidade própria (`Id`) e precisa ser alterada pelo EF Core para gerar os `UPDATE`s.
 
 **Validação nativa do .NET 10**
-As regras de entrada ficam declaradas nos DTOs com DataAnnotations (`[Required]`, `[StringLength]`, `[EnumDataType]`). A validação nativa de Minimal APIs (`AddValidation`) recusa requisições inválidas com `400` antes de executar a rota, e os erros seguem o padrão **Problem Details** (`AddProblemDetails`). O status no DTO de alteração é anulável (`TodoItemStatus?`) para que a ausência do campo seja rejeitada, em vez de virar `Pending` silenciosamente. As mesmas regras de tamanho também estão no banco (`HasMaxLength`).
+As regras de entrada ficam declaradas com DataAnnotations: nos DTOs (`[Required]`, `[StringLength]`, `[EnumDataType]`) e nos parâmetros de paginação da listagem (`[Range]`). A validação nativa de Minimal APIs (`AddValidation`) recusa requisições inválidas com `400` antes de executar a rota, e os erros seguem o padrão **Problem Details** (`AddProblemDetails`). O status no DTO de alteração é anulável (`TodoItemStatus?`) para que a ausência do campo seja rejeitada, em vez de virar `Pending` silenciosamente. As mesmas regras de tamanho também estão no banco (`HasMaxLength`).
 
 **Status salvo como texto**
 O enum é persistido como `string` (`HasConversion<string>()`), deixando o banco legível e imune a mudanças na ordem dos valores do enum. Na API, o `JsonStringEnumConverter` faz o status trafegar como texto (`"Pending"`) em vez de número.
 
-**Acesso a dados**
-Consultas de leitura usam `AsNoTracking`, evitando o custo de rastreamento do EF Core. Operações de escrita buscam a entidade rastreada e deixam o `SaveChangesAsync` gerar o SQL. O `CancellationToken` da requisição é repassado ao banco, cancelando consultas quando o cliente desiste. Datas são sempre gravadas em UTC.
+**Paginação da listagem**
+O `GET /api/todos` é paginado por `page` e `pageSize` na query string, com padrão de 10 itens por página e máximo de 50, para que o tamanho da resposta não cresça junto com a quantidade de tarefas. A paginação é feita no banco, com `Skip`/`Take`, e uma consulta `Count` separada informa o total.
 
 **Handlers `internal` para permitir os testes unitários**
 Os handlers de `TodoItemRoutes` eram `private`, e um método `private` não pode ser chamado de outro projeto, como o de testes. Eles passaram a ser `internal`, e o `.csproj` da API libera o acesso apenas para o projeto de testes com `<InternalsVisibleTo Include="JoaoTodoManager.UnitTests" />`. Assim, os testes chamam os handlers diretamente, enquanto os métodos continuam invisíveis para qualquer outro código. 
@@ -276,12 +292,11 @@ Os handlers de `TodoItemRoutes` eram `private`, e um método `private` não pode
 Os testes usam o próprio SQLite, mas em memória (`DataSource=:memory:`), em vez do provider `InMemory` do EF Core. O provider `InMemory` não é relacional e ignora restrições do banco, podendo deixar passar erros que o SQLite real acusaria. Cada teste cria seu próprio banco, garantindo isolamento, e as verificações leem os dados com um `DbContext` novo, para confirmar o que foi de fato gravado e não o que está em memória no EF Core.
 
 **Testes focados em regras de negócio**
-Os testes cobrem o que o código da aplicação decide (trim, status inicial, ordenação, o que cada operação preserva), sem repetir comportamentos já garantidos pelo framework. Cada comportamento é testado uma única vez, mantendo a suíte pequena e fácil de manter.
+Os testes cobrem o que o código da aplicação decide (trim, status inicial, ordenação, paginação, o que cada operação preserva), sem repetir comportamentos já garantidos pelo framework. Cada comportamento é testado uma única vez, mantendo a suíte pequena e fácil de manter.
 
 **Layout `src/` + `tests/`**
 Com a adição dos testes, a API foi movida da raiz do repositório para `src/JoaoTodoManager`, e os testes ficam em `tests/`, como pastas irmãs. Antes, com a API na raiz, a pasta `tests/` ficava dentro da pasta do projeto da API, e como o `.csproj` compila por padrão todos os `.cs` das subpastas, a API precisava excluir os testes manualmente (`DefaultItemExcludes`). Com as pastas separadas, cada projeto enxerga apenas os próprios arquivos, sem configuração extra. O layout separa o código de produção do código de teste e permite adicionar novos projetos (testes de integração, bibliotecas compartilhadas) como novas subpastas de `src/` e `tests/`.
 
-Na raiz ficam apenas os arquivos que valem para o repositório inteiro: a solution `JoaoTodoManager.slnx`, que agrupa a API e os testes, e o `global.json`, que habilita o **Microsoft.Testing.Platform**, exigido pelo xUnit v3 no `dotnet test` do .NET 10. A configuração comum aos projetos de teste fica em `tests/Directory.Build.props`.
 
 ### Padrões de projeto
 
@@ -295,7 +310,6 @@ Na raiz ficam apenas os arquivos que valem para o repositório inteiro: a soluti
 | **Separação de responsabilidades em camadas** | `Models`, `Data`, `DTOs`, `Routes` | Cada pasta tem uma responsabilidade única; uma mudança em uma camada não exige alterar as outras |
 | **Code First com Migrations** | `Models/` + `Data/Migrations/` | O banco é derivado do código e evolui de forma versionada junto com ele |
 
-Não foi criada uma camada própria de Repository sobre o EF Core: o `DbContext` e o `DbSet` já cumprem esse papel, e uma abstração extra adicionaria código sem benefício para o escopo atual.
 
 ## Versionamento
 

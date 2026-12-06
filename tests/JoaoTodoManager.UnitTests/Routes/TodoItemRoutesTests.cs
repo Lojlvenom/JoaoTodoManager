@@ -18,11 +18,12 @@ public sealed class TodoItemRoutesTests : IDisposable
         string title = "Tarefa",
         string? description = null,
         TodoItemStatus status = TodoItemStatus.Pending,
-        DateTime? createdAt = null)
+        DateTime? createdAt = null,
+        Guid? id = null)
     {
         var item = new TodoItem
         {
-            Id = Guid.CreateVersion7(),
+            Id = id ?? Guid.CreateVersion7(),
             Title = title,
             Description = description,
             Status = status,
@@ -64,17 +65,67 @@ public sealed class TodoItemRoutesTests : IDisposable
     }
 
     [Fact]
-    public async Task ListTodoItems_ReturnsItemsOrderedByCreatedAtDescending()
+    public async Task ListTodoItems_WithoutPaginationParameters_ReturnsFirstPageWithTenItems()
     {
-        var oldest = await SeedAsync("Antiga", createdAt: new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
-        var newest = await SeedAsync("Nova", createdAt: new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc));
-        var middle = await SeedAsync("Meio", createdAt: new DateTime(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc));
+        for (var day = 1; day <= 12; day++)
+            await SeedAsync($"Tarefa {day}", createdAt: new DateTime(2026, 1, day, 0, 0, 0, DateTimeKind.Utc));
         await using var db = _database.CreateContext();
 
         var result = await TodoItemRoutes.ListTodoItems(db, _ct);
 
-        var items = Assert.IsType<Ok<List<TodoItemDto>>>(result).Value!;
-        Assert.Equal([newest.Id, middle.Id, oldest.Id], items.Select(i => i.Id));
+        var response = Assert.IsType<Ok<PagedResponseDto<TodoItemDto>>>(result).Value!;
+        Assert.Equal(10, response.Items.Count);
+        Assert.Equal(1, response.Page);
+        Assert.Equal(10, response.PageSize);
+        Assert.Equal(12, response.TotalItems);
+        Assert.Equal(2, response.TotalPages);
+    }
+
+    [Fact]
+    public async Task ListTodoItems_ReturnsRequestedPage()
+    {
+        var january = await SeedAsync("Janeiro", createdAt: new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        var march = await SeedAsync("Março", createdAt: new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc));
+        var february = await SeedAsync("Fevereiro", createdAt: new DateTime(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc));
+        var may = await SeedAsync("Maio", createdAt: new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc));
+        var april = await SeedAsync("Abril", createdAt: new DateTime(2026, 4, 1, 0, 0, 0, DateTimeKind.Utc));
+        await using var db = _database.CreateContext();
+
+        var result = await TodoItemRoutes.ListTodoItems(db, _ct, page: 2, pageSize: 2);
+
+        var response = Assert.IsType<Ok<PagedResponseDto<TodoItemDto>>>(result).Value!;
+        Assert.Equal([march.Id, february.Id], response.Items.Select(i => i.Id));
+        Assert.Equal(5, response.TotalItems);
+        Assert.Equal(3, response.TotalPages);
+    }
+
+    [Fact]
+    public async Task ListTodoItems_WhenPageIsBeyondLast_ReturnsEmptyItems()
+    {
+        await SeedAsync("Primeira");
+        await SeedAsync("Segunda");
+        await using var db = _database.CreateContext();
+
+        var result = await TodoItemRoutes.ListTodoItems(db, _ct, page: 5);
+
+        var response = Assert.IsType<Ok<PagedResponseDto<TodoItemDto>>>(result).Value!;
+        Assert.Empty(response.Items);
+        Assert.Equal(2, response.TotalItems);
+        Assert.Equal(1, response.TotalPages);
+    }
+
+    [Fact]
+    public async Task ListTodoItems_WithSameCreatedAt_OrdersByIdDescending()
+    {
+        var createdAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var lowerId = await SeedAsync("Id menor", createdAt: createdAt, id: Guid.Parse("00000000-0000-0000-0000-000000000001"));
+        var higherId = await SeedAsync("Id maior", createdAt: createdAt, id: Guid.Parse("00000000-0000-0000-0000-000000000002"));
+        await using var db = _database.CreateContext();
+
+        var result = await TodoItemRoutes.ListTodoItems(db, _ct);
+
+        var response = Assert.IsType<Ok<PagedResponseDto<TodoItemDto>>>(result).Value!;
+        Assert.Equal([higherId.Id, lowerId.Id], response.Items.Select(i => i.Id));
     }
 
     [Fact]
