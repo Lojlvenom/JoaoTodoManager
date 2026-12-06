@@ -19,7 +19,7 @@ public static class TodoItemRoutes
         todos.MapDelete("/{id:guid}", DeleteTodoItem);
     }
 
-    static async Task<IResult> CreateTodoItem(
+    internal static async Task<IResult> CreateTodoItem(
         CreateTodoItemDto dto,
         AppDbContext db,
         CancellationToken cancellationToken)
@@ -39,7 +39,7 @@ public static class TodoItemRoutes
         return TypedResults.Created($"/api/todos/{todoItem.Id}", TodoItemDto.FromEntity(todoItem));
     }
     
-    static async Task<IResult> ListTodoItems(AppDbContext db, CancellationToken cancellationToken)
+    internal static async Task<IResult> ListTodoItems(AppDbContext db, CancellationToken cancellationToken)
     {
         var todoItems = await db.TodoItems
             .AsNoTracking()
@@ -50,7 +50,7 @@ public static class TodoItemRoutes
         return TypedResults.Ok(todoItems);
     }
     
-    static async Task<IResult> GetTodoItemById(Guid id, AppDbContext db, CancellationToken cancellationToken)
+    internal static async Task<IResult> GetTodoItemById(Guid id, AppDbContext db, CancellationToken cancellationToken)
     {
         var todoItem = await db.TodoItems
             .AsNoTracking()
@@ -62,7 +62,7 @@ public static class TodoItemRoutes
         return TypedResults.Ok(TodoItemDto.FromEntity(todoItem));
     }
     
-    static async Task<IResult> UpdateTodoItem(
+    internal static async Task<IResult> UpdateTodoItem(
         Guid id,
         UpdateTodoItemDto dto,
         AppDbContext db,
@@ -81,7 +81,7 @@ public static class TodoItemRoutes
         return TypedResults.Ok(TodoItemDto.FromEntity(todoItem));
     }
     
-    static async Task<IResult> UpdateTodoItemStatus(
+    internal static async Task<IResult> UpdateTodoItemStatus(
         Guid id,
         UpdateTodoItemStatusDto dto,
         AppDbContext db,
@@ -99,7 +99,7 @@ public static class TodoItemRoutes
         return TypedResults.Ok(TodoItemDto.FromEntity(todoItem));
     }
     
-    static async Task<IResult> DeleteTodoItem(Guid id, AppDbContext db, CancellationToken cancellationToken)
+    internal static async Task<IResult> DeleteTodoItem(Guid id, AppDbContext db, CancellationToken cancellationToken)
     {
         var todoItem = await db.TodoItems.FirstOrDefaultAsync(t => t.Id == id, cancellationToken);
 
